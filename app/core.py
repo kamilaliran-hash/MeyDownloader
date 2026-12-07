@@ -8,7 +8,7 @@ import traceback
 import yt_dlp
 
 APP_NAME = "MeyDownloader"
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 OWNER = "Kamil"
 COPYRIGHT = "© 2026 Kamil. All rights reserved."
 IS_ANDROID = "ANDROID_ARGUMENT" in os.environ or "ANDROID_PRIVATE" in os.environ
@@ -318,8 +318,12 @@ def _friendly_error(e, url):
         hint = ("Pick your browser under 'Login cookies' (be logged in there)"
                 if not IS_ANDROID else "Tap 'Log in' and sign in to the site")
         return f"{msg}\n\nThis post may need a login. {hint}."
+    if "drm" in low or "widevine" in low or "playready" in low:
+        return ("This video is copy-protected (DRM), so it can't be downloaded. "
+                "This is normal for Netflix, Disney+, Prime Video, Spotify and similar services.")
     if "unsupported url" in low:
-        return "This link isn't supported. Use a direct link to the video/post."
+        return ("This site isn't directly supported. Open it with 'Browser grabber', "
+                "play the video, then choose it from the list.")
     return msg
 
 
@@ -356,9 +360,16 @@ def _facebook_alternatives(url, error_text):
 
 
 # ---------------------------------------------------------------- API
-def fetch_info(url, cookie_browser="None"):
-    """Return dict: title, duration, site, resolutions[], has_video, url."""
+def _sanitize(name):
+    return re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", name or "").strip()[:120]
+
+
+def fetch_info(url, cookie_browser="None", headers=None, title=None):
+    """Return dict: title, duration, site, resolutions[], has_video, url.
+    headers/title come from the Browser grabber (Referer, User-Agent, page title)."""
     opts = {**base_options(cookie_browser), "skip_download": True}
+    if headers:
+        opts["http_headers"] = headers
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
@@ -400,7 +411,7 @@ def fetch_info(url, cookie_browser="None"):
 
     resolutions = [BEST] + [f"{h}p  (~{_human(best[h])})" for h in sorted(best, reverse=True)]
     return {
-        "title": info.get("title") or info.get("id") or "media",
+        "title": title or info.get("title") or info.get("id") or "media",
         "duration": info.get("duration"),
         "site": info.get("extractor_key") or detect_platform(url),
         "resolutions": resolutions,
@@ -409,7 +420,8 @@ def fetch_info(url, cookie_browser="None"):
     }
 
 
-def download(url, mode, choice, out_dir, progress_cb=None, cookie_browser="None"):
+def download(url, mode, choice, out_dir, progress_cb=None, cookie_browser="None",
+             headers=None, title=None):
     """mode 'mp3' (choice = kbps) or 'mp4' (choice = 'Best available' / '1080p ...')."""
     result = {}
 
@@ -430,7 +442,8 @@ def download(url, mode, choice, out_dir, progress_cb=None, cookie_browser="None"
 
     opts = {
         **base_options(cookie_browser),
-        "outtmpl": os.path.join(out_dir, "%(title).120B [%(id)s].%(ext)s"),
+        "outtmpl": os.path.join(out_dir, (_sanitize(title).replace("%", "%%") + " [%(id)s].%(ext)s")
+                                if _sanitize(title) else "%(title).120B [%(id)s].%(ext)s"),
         "progress_hooks": [hook],
         "postprocessor_hooks": [pp_hook],
         "windowsfilenames": True,
@@ -438,6 +451,8 @@ def download(url, mode, choice, out_dir, progress_cb=None, cookie_browser="None"
     }
     if "ffmpeg_location" not in opts:
         raise RuntimeError("ffmpeg not found - it is required for MP3 and HD MP4.")
+    if headers:
+        opts["http_headers"] = headers
 
     if mode == "mp3":
         opts["format"] = "bestaudio/best"

@@ -151,11 +151,21 @@ BoxLayout:
             height: dp(42)
             on_release: app.clear_cookies()
 
-    Btn:
-        id: fetch_btn
-        text: "Fetch info"
-        background_color: 0.486, 0.227, 0.929, 1
-        on_release: app.fetch()
+    BoxLayout:
+        size_hint_y: None
+        height: dp(46)
+        spacing: dp(8)
+        Btn:
+            id: fetch_btn
+            text: "Fetch info"
+            background_color: 0.486, 0.227, 0.929, 1
+            on_release: app.fetch()
+        Btn:
+            id: grab_btn
+            text: "Browser grabber"
+            size_hint_x: 0.75
+            background_color: 0.13, 0.55, 0.45, 1
+            on_release: app.open_grabber()
 
     Label:
         id: title
@@ -314,6 +324,7 @@ class MeyDownloaderApp(App):
         self.mode = "mp4"
         self.resolutions = []
         self.resolved_url = None
+        self.grab = None          # {url, referer, ua, title} from the Browser grabber
         self.engine_text = f"Download engine: yt-dlp {engine.current_version()}"
         root = Builder.load_string(KV)
         self.ids = root.ids
@@ -548,6 +559,8 @@ class MeyDownloaderApp(App):
 
     def on_url(self, text):
         self.resolved_url = None
+        if self.grab and text.strip() != self.grab["url"]:
+            self.grab = None
         site = core.detect_platform(text.strip())
         self.ids.badge.text = f"Detected: {site}" if site else ""
         if self.resolutions:
@@ -589,6 +602,88 @@ class MeyDownloaderApp(App):
               size_hint=(0.92, None), height=dp(580),
               separator_color=(0.925, 0.282, 0.6, 1)).open()
 
+    # ------------------------------------------------------------ browser grabber
+    def open_grabber(self):
+        url = self.ids.url.text.strip()
+        url = url if url.startswith("http") else ""
+        if self.grab:                      # reopen the page, not the media URL
+            url = self.grab["referer"]
+        self.status("Play the video on the page, then tap 'Use videos'.")
+        if core.IS_ANDROID:
+            try:
+                import android_grabber
+                android_grabber.open_grabber(url, self._grab_finished)
+            except Exception as e:
+                self.status(f"Cannot open grabber: {e}")
+            return
+
+        import subprocess, tempfile, json
+        import desktop_grabber
+
+        def work():
+            out = os.path.join(tempfile.gettempdir(), "meydownloader_grab.json")
+            try:
+                if os.path.exists(out):
+                    os.remove(out)
+                subprocess.run(desktop_grabber.launch_command(url, out), timeout=3600)
+                with open(out, encoding="utf-8") as f:
+                    self._grab_finished(json.load(f))
+            except FileNotFoundError:
+                self._grab_finished(None)
+            except Exception as e:
+                self.status(f"Grabber failed: {e}")
+        threading.Thread(target=work, daemon=True).start()
+
+    @mainthread
+    def _grab_finished(self, result):
+        if not result:
+            return self.status("Grabber closed.")
+        found, frames = result.get("found", []), result.get("frames", [])
+        if not found and not frames:
+            return self.status("No video found on that page. Press play on the video first, "
+                               "wait a few seconds, then tap 'Use videos'. "
+                               "Copy-protected (DRM) videos can't be grabbed.")
+        from kivy.uix.boxlayout import BoxLayout
+        from kivy.uix.button import Button
+        from kivy.uix.label import Label
+        from kivy.uix.popup import Popup
+        from kivy.uix.scrollview import ScrollView
+
+        box = BoxLayout(orientation="vertical", spacing=dp(6), size_hint_y=None, padding=dp(4))
+        box.bind(minimum_height=box.setter("height"))
+        pop = Popup(title="Videos found on the page", size_hint=(0.95, 0.85))
+
+        def item(text, cb, color=(0.22, 0.18, 0.34, 1)):
+            b = Button(text=text, size_hint_y=None, height=dp(58), halign="left",
+                       valign="middle", shorten=True, shorten_from="right",
+                       background_normal="", background_color=color, font_size="13sp")
+            b.bind(size=lambda w, v: setattr(w, "text_size", (v[0] - dp(16), None)))
+            b.bind(on_release=lambda *_: (pop.dismiss(), cb()))
+            box.add_widget(b)
+
+        box.add_widget(Label(text="Tip: HLS/DASH streams usually give the best quality.",
+                             size_hint_y=None, height=dp(30), font_size="12sp"))
+        for it in found:
+            item(it["label"], lambda it=it: self._use_grabbed(it, result.get("ua", "")))
+        for f in frames[:8]:
+            item("Embedded player  ·  " + f.split("/")[2] + "  (try normal Fetch)",
+                 lambda f=f: self._use_link(f), color=(0.13, 0.35, 0.3, 1))
+        sv = ScrollView()
+        sv.add_widget(box)
+        pop.content = sv
+        pop.open()
+
+    def _use_grabbed(self, it, ua):
+        self.grab = {"url": it["url"], "referer": it["referer"], "ua": ua,
+                     "title": it.get("title") or ""}
+        self.ids.url.text = it["url"]      # on_url keeps self.grab (same URL)
+        self.fetch()
+
+    def _use_link(self, link):
+        self.grab = None
+        self.ids.url.text = link
+        self.fetch()
+
     # ------------------------------------------------------------ actions
     def fetch(self):
         url = self.ids.url.text.strip()
@@ -599,9 +694,18 @@ class MeyDownloaderApp(App):
         threading.Thread(target=self._fetch, args=(url, self.cookie_choice),
                          daemon=True).start()
 
+    def _grab_headers(self):
+        if not self.grab:
+            return None, None
+        h = {"Referer": self.grab["referer"]}
+        if self.grab.get("ua"):
+            h["User-Agent"] = self.grab["ua"]
+        return h, self.grab.get("title") or None
+
     def _fetch(self, url, cookies):
         try:
-            info = core.fetch_info(url, cookies)
+            headers, title = self._grab_headers()
+            info = core.fetch_info(url, cookies, headers=headers, title=title)
             self._fetched(info)
             self.status("Choose format and quality, then tap Download.")
         except Exception as e:
@@ -635,9 +739,10 @@ class MeyDownloaderApp(App):
 
     def _download(self, url, mode, choice, folder, cookies):
         try:
+            headers, title = self._grab_headers()
             path = core.download(url, mode, choice, folder,
                                  progress_cb=lambda f, t: self.status(t, f),
-                                 cookie_browser=cookies)
+                                 cookie_browser=cookies, headers=headers, title=title)
             if core.IS_ANDROID:
                 self.status("Saving to Download/MeyDownloader...", 1)
                 path = core.publish_android(path)

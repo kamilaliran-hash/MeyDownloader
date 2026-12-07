@@ -34,7 +34,7 @@ a = Analysis(
           + collect_data_files("webview"),     # WebView2 interop DLLs for the login window
     hiddenimports=collect_submodules("yt_dlp", filter=lambda m: "__pyinstaller" not in m)
                   + collect_submodules("yt_dlp_ejs")
-                  + ["tkinter", "tkinter.filedialog", "desktop_login",
+                  + ["tkinter", "tkinter.filedialog", "desktop_login", "desktop_grabber", "grabber_common",
                      "webview", "webview.platforms.edgechromium", "webview.platforms.winforms",
                      "clr", "clr_loader"],
     excludes=EXCLUDES,
