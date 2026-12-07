@@ -8,7 +8,7 @@ import traceback
 import yt_dlp
 
 APP_NAME = "MeyDownloader"
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 OWNER = "Kamil"
 COPYRIGHT = "© 2026 Kamil. All rights reserved."
 IS_ANDROID = "ANDROID_ARGUMENT" in os.environ or "ANDROID_PRIVATE" in os.environ
@@ -163,8 +163,9 @@ def clear_cookies():
         pass
 
 
-def base_options(cookie_browser="None"):
-    """yt-dlp options: bundled ffmpeg, JS runtime and optional login cookies."""
+def base_options(cookie_browser="None", no_cookies=False):
+    """yt-dlp options: bundled ffmpeg, JS runtime and optional login cookies.
+    no_cookies=True (Private grabber) never sends saved logins."""
     opts = {
         "quiet": True,
         "noplaylist": True,
@@ -200,6 +201,9 @@ def base_options(cookie_browser="None"):
     cf = cookies_file_path()
     if "cookiesfrombrowser" not in opts and os.path.isfile(cf):
         opts["cookiefile"] = cf
+    if no_cookies:
+        opts.pop("cookiefile", None)
+        opts.pop("cookiesfrombrowser", None)
     return opts
 
 
@@ -364,10 +368,10 @@ def _sanitize(name):
     return re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", name or "").strip()[:120]
 
 
-def fetch_info(url, cookie_browser="None", headers=None, title=None):
+def fetch_info(url, cookie_browser="None", headers=None, title=None, no_cookies=False):
     """Return dict: title, duration, site, resolutions[], has_video, url.
     headers/title come from the Browser grabber (Referer, User-Agent, page title)."""
-    opts = {**base_options(cookie_browser), "skip_download": True}
+    opts = {**base_options(cookie_browser, no_cookies), "skip_download": True}
     if headers:
         opts["http_headers"] = headers
     try:
@@ -421,7 +425,7 @@ def fetch_info(url, cookie_browser="None", headers=None, title=None):
 
 
 def download(url, mode, choice, out_dir, progress_cb=None, cookie_browser="None",
-             headers=None, title=None):
+             headers=None, title=None, no_cookies=False):
     """mode 'mp3' (choice = kbps) or 'mp4' (choice = 'Best available' / '1080p ...')."""
     result = {}
 
@@ -441,7 +445,7 @@ def download(url, mode, choice, out_dir, progress_cb=None, cookie_browser="None"
             result["path"] = d["info_dict"].get("filepath")
 
     opts = {
-        **base_options(cookie_browser),
+        **base_options(cookie_browser, no_cookies),
         "outtmpl": os.path.join(out_dir, (_sanitize(title).replace("%", "%%") + " [%(id)s].%(ext)s")
                                 if _sanitize(title) else "%(title).120B [%(id)s].%(ext)s"),
         "progress_hooks": [hook],

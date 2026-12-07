@@ -67,6 +67,7 @@ def merge(state, raw_json):
         return state
     page, title = data.get("page", ""), data.get("title", "")
     state["ua"] = data.get("ua") or state.get("ua", "")
+    state["page"] = page or state.get("page", "")
     for u in data.get("media", []):
         if any(h in u for h in _SKIP_HOSTS) or _SEGMENT.search(u):
             continue
@@ -80,7 +81,20 @@ def merge(state, raw_json):
 
 
 def new_state():
-    return {"items": {}, "frames": [], "ua": ""}
+    return {"items": {}, "frames": [], "ua": "", "page": ""}
+
+
+def normalize_url(text):
+    """What the user typed in the address bar -> a URL (or a Google search)."""
+    t = (text or "").strip()
+    if not t:
+        return "https://www.google.com"
+    if t.startswith(("http://", "https://")):
+        return t
+    if " " in t or "." not in t:
+        from urllib.parse import quote_plus
+        return "https://www.google.com/search?q=" + quote_plus(t)
+    return "https://" + t
 
 
 def ranked(state, limit=25):

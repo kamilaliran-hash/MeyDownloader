@@ -165,7 +165,7 @@ BoxLayout:
             text: "Browser grabber"
             size_hint_x: 0.75
             background_color: 0.13, 0.55, 0.45, 1
-            on_release: app.open_grabber()
+            on_release: app.show_grabber_menu()
 
     Label:
         id: title
@@ -603,16 +603,62 @@ class MeyDownloaderApp(App):
               separator_color=(0.925, 0.282, 0.6, 1)).open()
 
     # ------------------------------------------------------------ browser grabber
-    def open_grabber(self):
-        url = self.ids.url.text.strip()
-        url = url if url.startswith("http") else ""
+    def show_grabber_menu(self):
+        """Start menu: link box + Paste, then Normal or Private browsing."""
+        from kivy.core.clipboard import Clipboard
+        from kivy.uix.boxlayout import BoxLayout
+        from kivy.uix.button import Button
+        from kivy.uix.label import Label
+        from kivy.uix.popup import Popup
+        from kivy.uix.textinput import TextInput
+
+        start = self.ids.url.text.strip()
         if self.grab:                      # reopen the page, not the media URL
-            url = self.grab["referer"]
-        self.status("Play the video on the page, then tap 'Use videos'.")
+            start = self.grab["referer"]
+        box = BoxLayout(orientation="vertical", spacing=dp(8), padding=dp(8))
+        box.add_widget(Label(text="Page link (or leave empty to search on Google)",
+                             size_hint_y=None, height=dp(24), font_size="13sp"))
+        row = BoxLayout(size_hint_y=None, height=dp(46), spacing=dp(6))
+        link = TextInput(text=start, multiline=False, hint_text="Paste a link or type a search",
+                         font_size="14sp", padding=(dp(8), dp(12)))
+        paste = Button(text="Paste", size_hint_x=None, width=dp(76))
+        paste.bind(on_release=lambda *_: setattr(link, "text", (Clipboard.paste() or "").strip()))
+        row.add_widget(link)
+        row.add_widget(paste)
+        box.add_widget(row)
+        pop = Popup(title="Browser grabber", content=box, size_hint=(0.94, None), height=dp(420))
+
+        def choose(private):
+            pop.dismiss()
+            self.open_grabber(link.text.strip(), private)
+
+        normal = Button(text="[b]Normal browsing[/b]\n[size=12sp]Uses your Log in - for private/"
+                             "friends-only videos[/size]", markup=True, halign="center",
+                        size_hint_y=None, height=dp(72), background_normal="",
+                        background_color=(0.13, 0.55, 0.45, 1))
+        private = Button(text="[b]Private browsing[/b]\n[size=12sp]No login, no cookies, "
+                              "nothing saved[/size]", markup=True, halign="center",
+                         size_hint_y=None, height=dp(72), background_normal="",
+                         background_color=(0.3, 0.3, 0.36, 1))
+        for b in (normal, private):
+            b.valign = "middle"
+            b.bind(size=lambda w, v: setattr(w, "text_size", v))
+        normal.bind(on_release=lambda *_: choose(False))
+        private.bind(on_release=lambda *_: choose(True))
+        box.add_widget(normal)
+        box.add_widget(private)
+        box.add_widget(Label(text="Play the video on the page, then send the found videos back.",
+                             font_size="12sp", color=(0.7, 0.7, 0.8, 1)))
+        pop.open()
+
+    def open_grabber(self, url="", private=False):
+        self.grab_private = private
+        mode = "Private" if private else "Normal"
+        self.status(f"{mode} browser opened. Play the video, then send the found videos back.")
         if core.IS_ANDROID:
             try:
                 import android_grabber
-                android_grabber.open_grabber(url, self._grab_finished)
+                android_grabber.open_grabber(url, self._grab_finished, private)
             except Exception as e:
                 self.status(f"Cannot open grabber: {e}")
             return
@@ -625,7 +671,7 @@ class MeyDownloaderApp(App):
             try:
                 if os.path.exists(out):
                     os.remove(out)
-                subprocess.run(desktop_grabber.launch_command(url, out), timeout=3600)
+                subprocess.run(desktop_grabber.launch_command(url, out, private), timeout=3600)
                 with open(out, encoding="utf-8") as f:
                     self._grab_finished(json.load(f))
             except FileNotFoundError:
@@ -664,7 +710,8 @@ class MeyDownloaderApp(App):
         box.add_widget(Label(text="Tip: HLS/DASH streams usually give the best quality.",
                              size_hint_y=None, height=dp(30), font_size="12sp"))
         for it in found:
-            item(it["label"], lambda it=it: self._use_grabbed(it, result.get("ua", "")))
+            item(it["label"], lambda it=it: self._use_grabbed(it, result.get("ua", ""),
+                                                           result.get("private", False)))
         for f in frames[:8]:
             item("Embedded player  ·  " + f.split("/")[2] + "  (try normal Fetch)",
                  lambda f=f: self._use_link(f), color=(0.13, 0.35, 0.3, 1))
@@ -673,9 +720,9 @@ class MeyDownloaderApp(App):
         pop.content = sv
         pop.open()
 
-    def _use_grabbed(self, it, ua):
+    def _use_grabbed(self, it, ua, private=False):
         self.grab = {"url": it["url"], "referer": it["referer"], "ua": ua,
-                     "title": it.get("title") or ""}
+                     "title": it.get("title") or "", "private": private}
         self.ids.url.text = it["url"]      # on_url keeps self.grab (same URL)
         self.fetch()
 
@@ -705,7 +752,8 @@ class MeyDownloaderApp(App):
     def _fetch(self, url, cookies):
         try:
             headers, title = self._grab_headers()
-            info = core.fetch_info(url, cookies, headers=headers, title=title)
+            info = core.fetch_info(url, cookies, headers=headers, title=title,
+                                   no_cookies=bool(self.grab and self.grab.get("private")))
             self._fetched(info)
             self.status("Choose format and quality, then tap Download.")
         except Exception as e:
@@ -742,7 +790,8 @@ class MeyDownloaderApp(App):
             headers, title = self._grab_headers()
             path = core.download(url, mode, choice, folder,
                                  progress_cb=lambda f, t: self.status(t, f),
-                                 cookie_browser=cookies, headers=headers, title=title)
+                                 cookie_browser=cookies, headers=headers, title=title,
+                                 no_cookies=bool(self.grab and self.grab.get("private")))
             if core.IS_ANDROID:
                 self.status("Saving to Download/MeyDownloader...", 1)
                 path = core.publish_android(path)

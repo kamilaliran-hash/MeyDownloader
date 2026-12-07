@@ -214,6 +214,6 @@ if __name__ == "__main__":
     if len(sys.argv) >= 4 and sys.argv[1] == "--grab":
         # Windows browser grabber window (separate process, see desktop_grabber.py)
         import desktop_grabber
-        desktop_grabber.run(sys.argv[2], sys.argv[3])
+        desktop_grabber.run(sys.argv[2], sys.argv[3], private="private" in sys.argv[4:])
         sys.exit(0)
     _start()

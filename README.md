@@ -18,11 +18,12 @@ One Kivy codebase runs on Windows and Android.
 - **Android:** use the Share button in YouTube, Facebook, X, Instagram or TikTok, choose MeyDownloader, and the link is fetched automatically
 
 ## Browser grabber (for sites that aren't directly supported)
-1. Paste the page link (or leave the box empty to start on Google) and tap **Browser grabber**.
-2. The page opens inside the app. **Press play on the video** and wait a few seconds.
-3. Android: tap **Use videos (N)**. Windows: click the purple bar, or just close the window.
-4. Pick a result. **HLS/DASH streams** usually give the best quality. "Embedded player" entries run through the normal Fetch.
-5. Choose MP4 or MP3 and download as usual.
+1. Tap **Browser grabber**. In the menu, paste the page link (**Paste** button), or leave it empty to search on Google.
+2. Choose **Normal browsing** (uses your Log in, for private or friends-only videos) or **Private browsing** (no login, no cookies, nothing saved; your saved logins aren't used for that download either).
+3. The page opens inside the app with an **address bar**. Paste another link or type a search, then tap **Go**. **Press play on the video** and wait a few seconds.
+4. Android: tap **Use videos (N)**. Windows: click the purple button, or just close the window.
+5. Pick a result. **HLS/DASH streams** usually give the best quality. "Embedded player" entries run through the normal Fetch.
+6. Choose MP4 or MP3 and download as usual.
 
 The grabber shares your in-app login, so pages you're logged in to stay logged in. Copy-protected (DRM) services such as Netflix, Disney+, Prime Video and Spotify can't be grabbed.
 
@@ -42,8 +43,8 @@ Sites like Facebook change their pages often. MeyDownloader checks for a new yt-
 2. Open the **Actions** tab and wait for "Build MeyDownloader" to finish.
 3. Download the artifacts:
    - `windows`: `MeyDownloader.exe` (portable, single file) and `MeyDownloader-Setup.exe` (installer, recommended because it starts faster)
-   - `android`: `meydownloader-1.5.0-arm64-v8a-debug.apk`
-4. To publish a GitHub Release, run `git tag v1.5.0 && git push --tags`.
+   - `android`: `meydownloader-1.6.0-arm64-v8a-debug.apk`
+4. To publish a GitHub Release, run `git tag v1.6.0 && git push --tags`.
 
 ## Build locally
 - **Windows:** install Python 3.11 (64-bit) and Inno Setup 6, then run `windows\build_windows.bat`.
